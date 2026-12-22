@@ -290,6 +290,12 @@ class MoviePageController {
 
     if (!this.currentUser) {
       container.innerHTML = `
+        <button class="btn btn--primary" id="btn-watch-movie" style="width: 100%; font-size: 1.05rem; padding: 0.85rem 1rem; letter-spacing: 0.04em;">
+          ▶ Ver Película Completa
+        </button>
+        <button class="btn btn--secondary" id="btn-watch-trailer" style="width: 100%;">
+          🎬 Ver Trailer
+        </button>
         <a href="login.html" class="btn btn--outline-red" style="width: 100%; text-align: center;">Inicia sesión para guardar</a>
       `;
       return;

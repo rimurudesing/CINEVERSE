@@ -38,16 +38,26 @@ export class TMDBApi {
     const url = `${proxyBase}?${queryParams.toString()}`;
 
 
-    // Verificar caché
+    // Verificar caché en memoria (instantánea) y sessionStorage (entre páginas = 0ms)
     if (!bypassCache) {
       const cached = this.cache.get(url);
       if (cached && (Date.now() - cached.timestamp < this.cacheDuration)) {
         return cached.data;
       }
+      try {
+        const sessRaw = sessionStorage.getItem(`cv_s_${url}`);
+        if (sessRaw) {
+          const parsed = JSON.parse(sessRaw);
+          if (parsed && (Date.now() - parsed.timestamp < 10 * 60 * 1000)) {
+            this.cache.set(url, parsed);
+            return parsed.data;
+          }
+        }
+      } catch (_) {}
     }
 
     const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = abortCtrl ? setTimeout(() => abortCtrl.abort(), 9000) : null;
+    const timeoutId = abortCtrl ? setTimeout(() => abortCtrl.abort(), 6500) : null;
     try {
       const response = await window.fetch(url, abortCtrl ? { signal: abortCtrl.signal } : undefined);
       if (timeoutId) clearTimeout(timeoutId);
@@ -61,17 +71,35 @@ export class TMDBApi {
       }
       const data = await response.json();
 
-      // Guardar en caché si no se salta
+      // Guardar en caché en memoria, sessionStorage (instantánea entre páginas) y localStorage
       if (!bypassCache) {
-        this.cache.set(url, {
-          data,
-          timestamp: Date.now()
-        });
+        const entry = { data, timestamp: Date.now() };
+        this.cache.set(url, entry);
+        try {
+          sessionStorage.setItem(`cv_s_${url}`, JSON.stringify(entry));
+        } catch (_) {
+          try { sessionStorage.clear(); sessionStorage.setItem(`cv_s_${url}`, JSON.stringify(entry)); } catch (__) {}
+        }
+        try {
+          if (endpoint.includes('/trending/') || endpoint.includes('/popular') || endpoint.includes('/top_rated') || endpoint.includes('/now_playing')) {
+            localStorage.setItem(`cv_api_${url}`, JSON.stringify(entry));
+          }
+        } catch (_) {}
       }
 
       return data;
     } catch (error) {
       console.error(`TMDBApi.fetch error en endpoint ${endpoint}:`, error);
+      // Fallback de emergencia ante cortes de Wi-Fi en negocio o móvil
+      try {
+        const memStale = this.cache.get(url);
+        if (memStale?.data) return memStale.data;
+        const diskStale = localStorage.getItem(`cv_api_${url}`);
+        if (diskStale) {
+          const parsed = JSON.parse(diskStale);
+          if (parsed?.data) return parsed.data;
+        }
+      } catch (_) {}
       return null;
     }
   }

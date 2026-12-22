@@ -1,6 +1,18 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search);
+      var id = p.get('id');
+      if (id) {
+        p.set('type', 'movie');
+        window.location.replace('info.html?' + p.toString());
+      } else {
+        window.location.replace('peliculas.html');
+      }
+    })();
+  </script>
   <script>if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(function(r){r.forEach(function(s){s.unregister();});}).catch(function(){});if(window.caches){caches.keys().then(function(k){k.forEach(function(c){caches.delete(c);});}).catch(function(){});}}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,18 +33,18 @@
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&family=JetBrains+Mono:wght@400;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
   <!-- Hojas de Estilo -->
-  <link rel="stylesheet" href="css/variables.css?v=3.2.6">
-  <link rel="stylesheet" href="css/reset.css?v=3.2.6">
-  <link rel="stylesheet" href="css/layout.css?v=3.2.6">
-  <link rel="stylesheet" href="css/components.css?v=3.2.6">
-  <link rel="stylesheet" href="css/navbar.css?v=3.2.6">
-  <link rel="stylesheet" href="css/hero.css?v=3.2.6">
-  <link rel="stylesheet" href="css/carousel.css?v=3.2.6">
-  <link rel="stylesheet" href="css/modal.css?v=3.2.6">
-  <link rel="stylesheet" href="css/skeleton.css?v=3.2.6">
-  <link rel="stylesheet" href="css/forms.css?v=3.2.6">
-  <link rel="stylesheet" href="css/animations.css?v=3.2.6">
-    <link rel="stylesheet" href="css/responsive.css?v=3.2.6">
+  <link rel="stylesheet" href="css/variables.css?v=3.2.43">
+  <link rel="stylesheet" href="css/reset.css?v=3.2.43">
+  <link rel="stylesheet" href="css/layout.css?v=3.2.43">
+  <link rel="stylesheet" href="css/components.css?v=3.2.43">
+  <link rel="stylesheet" href="css/navbar.css?v=3.2.43">
+  <link rel="stylesheet" href="css/hero.css?v=3.2.43">
+  <link rel="stylesheet" href="css/carousel.css?v=3.2.43">
+  <link rel="stylesheet" href="css/modal.css?v=3.2.43">
+  <link rel="stylesheet" href="css/skeleton.css?v=3.2.43">
+  <link rel="stylesheet" href="css/forms.css?v=3.2.43">
+  <link rel="stylesheet" href="css/animations.css?v=3.2.43">
+    <link rel="stylesheet" href="css/responsive.css?v=3.2.43">
 
 </head>
 <body>
@@ -147,7 +159,7 @@
     .tab-content.active { display: block; }
   </style>
 
-  <script type="module" src="js/pages/movie.js?v=3.2.6"></script>
+  <script type="module" src="js/pages/movie.js?v=3.2.43"></script>
     <script src="js/pwa-extras.js"></script>
 </body>
 </html>

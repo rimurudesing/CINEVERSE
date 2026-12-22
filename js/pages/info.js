@@ -80,6 +80,7 @@ class InfoPageController {
   }
 
   async init() {
+    window.scrollTo(0, 0);
     initPageTransition();
 
     const params = new URLSearchParams(window.location.search);
@@ -319,6 +320,12 @@ class InfoPageController {
     this._loadProviders();
     this._loadTrailer();
     this._bindActions();
+
+    if (document.documentElement.classList.contains('tv-mode')) {
+      setTimeout(() => {
+        document.getElementById('btn-watch-action')?.focus({ preventScroll: true });
+      }, 60);
+    }
   }
 
   // ── Botones de acción ─────────────────────────────────────────────────────

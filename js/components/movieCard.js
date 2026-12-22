@@ -99,7 +99,8 @@ export function createMovieCard(item, options = {}) {
   const rating = formatRating(item.vote_average);
   const date = item.release_date || item.first_air_date || '';
   const year = formatYear(date);
-  const poster = buildTMDBImageURL(item.poster_path, 'w342');
+  const isTV = typeof document !== 'undefined' && document.documentElement.classList.contains('tv-mode');
+  const poster = buildTMDBImageURL(item.poster_path, isTV ? 'w185' : 'w342');
   const overview = item.overview || 'Sin sinopsis disponible.';
 
   // Obtener géneros en texto
@@ -171,8 +172,12 @@ export function createMovieCard(item, options = {}) {
 
   // --- REGISTRO DE EVENTOS INTERACTIVOS ---
 
-  // Click general en la tarjeta navega al detalle
+  // Click general en la tarjeta: en TV abre Modal Rápido estilo Netflix (Play directo + Descripción opcional)
   card.addEventListener('click', () => {
+    if (document.documentElement.classList.contains('tv-mode') && typeof window.openNetflixQuickModal === 'function') {
+      window.openNetflixQuickModal(item);
+      return;
+    }
     navigateTo('info.html', { id: item.id, type: type });
   });
 
@@ -219,9 +224,10 @@ export function createMovieCard(item, options = {}) {
   checkInitialButtonStates(item, listBtn, favBtn);
 
   
-  // Prefetch en hover inteligente (tras 120ms)
+  // Prefetch en hover inteligente (desactivado en TV para evitar uso innecesario de red/RAM)
   let prefetchTimer = null;
   card.addEventListener('mouseenter', () => {
+    if (document.documentElement.classList.contains('tv-mode')) return;
     prefetchTimer = setTimeout(() => {
       if (!card._hasPrefetched) {
         card._hasPrefetched = true;

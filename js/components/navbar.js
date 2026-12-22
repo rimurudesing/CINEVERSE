@@ -1,4 +1,10 @@
 import '../security.js';
+import '../tv.js';
+import { initGamepad } from '../gamepad.js';
+
+if (typeof window !== 'undefined') {
+  try { initGamepad(); } catch (_) {}
+}
 
 // Carga asíncrona y segura del aviso de privacidad (si un bloqueador como Brave Shields lo bloquea, jamás afectará la app)
 if (typeof window !== 'undefined') {
@@ -75,11 +81,22 @@ export function renderNavbar() {
       const backBtn = document.getElementById('player-back-btn');
       if (backBtn) {
         backBtn.addEventListener('click', () => {
+          // Liberar el iframe inmediatamente para evitar lag/congelamiento al salir
+          const iframe = document.getElementById('vimeus-iframe');
+          if (iframe) {
+            try { iframe.src = 'about:blank'; } catch (_) {}
+          }
+          // Evitar window.history.back() porque los cambios de src del iframe ensucian el historial en Android WebView
+          const ref = document.referrer || '';
+          if (ref && ref.startsWith(window.location.origin) && !ref.includes('watch.html')) {
+            window.location.replace(ref);
+            return;
+          }
           const params = new URLSearchParams(window.location.search);
           const prevId = params.get('id');
           const prevType = params.get('type') || 'movie';
           if (prevId) {
-            navigateTo(`${prevType}.html`, { id: prevId });
+            navigateTo('info.html', { id: prevId, type: prevType });
           } else {
             navigateTo('index.html');
           }
@@ -100,6 +117,17 @@ export function renderNavbar() {
   // Estructura de la navbar sin el menú móvil dentro
   header.innerHTML = `
     <div class="container navbar__container">
+      <div class="tv-nav-left" style="display:none;">
+        <a href="perfil.html" class="tv-nav-user" aria-label="Perfil">
+          <span class="tv-nav-avatar" id="tv-nav-avatar">C</span>
+          <span class="tv-nav-greeting"><small>¡Hola!</small><strong id="tv-nav-username">CineVerse</strong></span>
+        </a>
+        <a href="buscar.html" class="tv-nav-icon" aria-label="Buscar">${ICONLY.search}</a>
+        <a href="perfil.html?tab=watchlist" class="tv-nav-icon" aria-label="Mi Lista">
+          <svg class="iconly-icon" width="16" height="16" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </a>
+      </div>
+
       <a href="index.html" class="navbar__logo">CINE<span>VERSE</span></a>
 
       <nav class="navbar__menu">
@@ -144,6 +172,71 @@ export function renderNavbar() {
   // Agregar la navbar y el menú móvil al body
   document.body.prepend(header);
   document.body.appendChild(mobileMenu);
+
+  // ── Barra de navegación inferior nativa para celulares (Bottom Tab Bar) ──
+  document.getElementById('cv-bottom-nav')?.remove();
+  if (!isPlayerPage && !window.location.pathname.includes('login.html') && !window.location.pathname.includes('admin.html')) {
+    const path = window.location.pathname;
+    const isHome    = path === '/' || path.endsWith('index.html') || path === '';
+    const isMovies  = path.includes('peliculas.html') || path.includes('movie.html');
+    const isSeries  = path.includes('series.html') || path.includes('serie.html');
+    const isAnime   = path.includes('anime.html');
+    const isSearch  = path.includes('buscar.html');
+
+    const bottomNav = document.createElement('nav');
+    bottomNav.id = 'cv-bottom-nav';
+    bottomNav.className = 'bottom-nav';
+    bottomNav.setAttribute('aria-label', 'Navegación principal móvil');
+    bottomNav.innerHTML = `
+      <a href="index.html" class="bottom-nav__item active-press ${isHome ? 'active' : ''}" data-link="home">
+        ${ICONLY.home}
+        <span>Inicio</span>
+      </a>
+      <a href="peliculas.html" class="bottom-nav__item active-press ${isMovies ? 'active' : ''}" data-link="movie">
+        ${ICONLY.movie}
+        <span>Películas</span>
+      </a>
+      <a href="series.html" class="bottom-nav__item active-press ${isSeries ? 'active' : ''}" data-link="tv">
+        ${ICONLY.tv}
+        <span>Series</span>
+      </a>
+      <a href="anime.html" class="bottom-nav__item active-press ${isAnime ? 'active' : ''}" data-link="anime">
+        ${ICONLY.anime}
+        <span>Anime</span>
+      </a>
+      <a href="buscar.html" class="bottom-nav__item active-press ${isSearch ? 'active' : ''}" data-link="search">
+        ${ICONLY.search}
+        <span>Buscar</span>
+      </a>
+    `;
+    document.body.appendChild(bottomNav);
+    document.body.classList.add('has-bottom-nav');
+  }
+
+  // Botón de Modo Negocio / Kiosko dentro del menú móvil para el dueño del local
+  const bizBtn = document.createElement('button');
+  bizBtn.id = 'cv-business-toggle-btn';
+  bizBtn.type = 'button';
+  bizBtn.className = 'navbar__mobile-link active-press';
+  bizBtn.style.cssText = 'background:rgba(229,9,20,0.12);border:1px solid rgba(229,9,20,0.35);border-radius:12px;padding:0.55rem 1.2rem;font-size:1.05rem;cursor:pointer;margin-top:0.5rem;display:inline-flex;align-items:center;gap:0.5rem;';
+  const updateBizLabel = () => {
+    const active = localStorage.getItem('cineverse_business_mode') === 'true';
+    bizBtn.innerHTML = active
+      ? '🏢 Modo Negocio: <strong style="color:#22c55e;">ACTIVO</strong>'
+      : '🏢 Activar Modo Negocio';
+  };
+  updateBizLabel();
+  bizBtn.addEventListener('click', () => {
+    if (typeof window.toggleBusinessMode === 'function') {
+      window.toggleBusinessMode();
+    } else {
+      const next = localStorage.getItem('cineverse_business_mode') !== 'true';
+      localStorage.setItem('cineverse_business_mode', next ? 'true' : 'false');
+      document.body.classList.toggle('business-mode', next);
+    }
+    updateBizLabel();
+  });
+  mobileMenu.appendChild(bizBtn);
 
   // ── Limpiar cualquier estado residual de navegación anterior ──
   // Evita que el menú quede "open" y muestre "Perfil" por encima de la página

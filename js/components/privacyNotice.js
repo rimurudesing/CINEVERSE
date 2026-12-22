@@ -5,6 +5,20 @@
 export function initPrivacyNotice() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
+  // En APK nativa (Celular o TV) y modo negocio no mostrar banner de cookies
+  const ua = (navigator.userAgent || '').toLowerCase();
+  const isNativeOrTV = Boolean(
+    window.Capacitor?.isNativePlatform?.() ||
+    window.isCineverseDesktop ||
+    window.isNativeApp ||
+    window.location.protocol === 'file:' ||
+    window.location.hostname === 'localhost' ||
+    ua.includes('cineverseapk') ||
+    ua.includes('cineversetv') ||
+    document.documentElement.classList.contains('tv-mode')
+  );
+  if (isNativeOrTV) return;
+
   const CONSENT_KEY = 'cineverse_privacy_consent_v1';
   try {
     if (localStorage.getItem(CONSENT_KEY)) return;

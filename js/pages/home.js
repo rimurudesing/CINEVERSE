@@ -5,7 +5,7 @@ import { HeroSpotlight } from '../components/hero.js';
 import { Carousel } from '../components/carousel.js';
 import { createMovieCard } from '../components/movieCard.js';
 import { GenreFilter } from '../components/genreFilter.js';
-import { initPageTransition } from '../utils.js';
+import { initPageTransition, buildTMDBImageURL, navigateTo, getMediaType } from '../utils.js';
 import { initCustomCursor } from '../cursor.js';
 import '../components/navbar.js';
 import { skeleton } from '../components/skeleton.js';
@@ -28,35 +28,79 @@ class HomePageController {
     this.showInitialLoaders();
 
     try {
-      // Cargar todas las secciones simultáneamente para máxima velocidad en TV y móvil
+      const isTV = document.documentElement.classList.contains('tv-mode');
+
+      // En TV cargamos solo las filas esenciales para máxima fluidez tipo Netflix (sin 140 tarjetas en RAM)
       const [trendingRes, secondaryResults] = await Promise.all([
         api.getTrending('all', 'week').catch(() => []),
         Promise.allSettled([
           api.getNowPlaying(1),
           api.getOnAir(1),
-          api.getUpcoming(1),
-          api.getTopRated('movie', 1),
-          api.getTopRated('tv', 1),
+          isTV ? Promise.resolve(null) : api.getUpcoming(1),
+          isTV ? Promise.resolve(null) : api.getTopRated('movie', 1),
+          isTV ? Promise.resolve(null) : api.getTopRated('tv', 1),
           api.discoverAnime({ page: 1 })
         ])
       ]);
 
       const trendingList = Array.isArray(trendingRes) ? trendingRes : (trendingRes?.results || []);
       if (trendingList.length > 0) {
-        this.heroSpotlight.init(trendingList.slice(0, 5));
-        new Carousel('#trending-carousel', trendingList, 'Tendencias', 'Esta Semana');
+        this.heroSpotlight.init(trendingList.slice(0, isTV ? 3 : 5));
+        if (!isTV) {
+          new Carousel('#trending-carousel', trendingList, 'Tendencias', 'Esta Semana');
+        }
       }
 
       const [nowPlayingList, onAirTVList, upcomingList, topMovies, topTV, animeData] =
         secondaryResults.map(r => r.status === 'fulfilled' ? r.value : null);
 
+      const animeItems = animeData ? (Array.isArray(animeData) ? animeData : (animeData.results || [])) : [];
+
+      if (isTV) {
+        // Pool para botón Aleatorio y Widget "Para ti hoy"
+        const randomPool = [...trendingList, ...(nowPlayingList || []), ...(onAirTVList || [])].filter(Boolean);
+        let historyTop = null;
+        try {
+          const hist = await getHistory(1);
+          if (Array.isArray(hist) && hist.length > 0) historyTop = hist[0];
+        } catch (_) {}
+
+        const forYouItems = [
+          trendingList[1] || trendingList[0] ? { item: trendingList[1] || trendingList[0], label: 'Top del momento', badge: '1' } : null,
+          (nowPlayingList && nowPlayingList[0]) ? { item: nowPlayingList[0], label: 'Recomendación para ti', badge: '✦' } : null,
+          historyTop ? { item: historyTop, label: 'Continúa donde lo dejaste', badge: '▶' }
+            : (animeItems[0] ? { item: animeItems[0], label: 'Destacado Anime', badge: '▶' } : null)
+        ].filter(Boolean);
+
+        this.heroSpotlight.setTVEnhancements(forYouItems, randomPool);
+
+        // Fila 1: Top 10 del momento con números grandes
+        this.renderTVTop10(trendingList.slice(0, 10));
+
+        // Fila 2: Categorías horizontales con mini-backdrops
+        this.renderTVCategories(randomPool);
+
+        // Fila 3+: Carruseles compactos (Lo Mejor Del 2026, Series, Anime)
+        const trendEl = document.querySelector('#trending-carousel');
+        if (trendEl) trendEl.style.display = 'none';
+        if (nowPlayingList) new Carousel('#nowplaying-carousel', nowPlayingList, 'Lo Mejor Del 2026', 'En Cines');
+        if (onAirTVList)    new Carousel('#onair-carousel',     onAirTVList,    'Series en Emisión', 'En Emisión');
+        if (animeItems.length > 0) new Carousel('#anime-carousel', animeItems, 'Anime Popular 🎌', 'Japón');
+
+        // Ocultar grids pesados inferiores en TV para evitar lag y consumo de RAM
+        ['#top-movies-grid', '#top-tv-grid', '#genre-explore-grid', '#upcoming-carousel'].forEach(sel => {
+          const el = document.querySelector(sel);
+          const sec = el ? el.closest('section') : null;
+          if (sec) sec.style.display = 'none';
+          else if (el) el.style.display = 'none';
+        });
+        return;
+      }
+
       if (nowPlayingList) new Carousel('#nowplaying-carousel', nowPlayingList, 'En Cartelera Ahora', 'En Cines');
       if (onAirTVList)    new Carousel('#onair-carousel',     onAirTVList,    'Series en Emisión',  'En Emisión');
       if (upcomingList)   new Carousel('#upcoming-carousel',  upcomingList,   'Próximos Estrenos',  'Próximamente');
-      if (animeData) {
-        const animeItems = Array.isArray(animeData) ? animeData : (animeData.results || []);
-        if (animeItems.length > 0) new Carousel('#anime-carousel', animeItems, 'Anime Popular 🎌', 'Japón');
-      }
+      if (animeItems.length > 0) new Carousel('#anime-carousel', animeItems, 'Anime Popular 🎌', 'Japón');
 
       // RENDER INMEDIATO DE GRIDS PRINCIPALES — Cero demoras, cero skeletons atascados
       if (topMovies) this.renderTopRatedGrid('movie', topMovies);
@@ -121,6 +165,99 @@ class HomePageController {
     } catch (error) {
       console.error('Error al inicializar la página de inicio:', error);
     }
+  }
+
+  renderTVTop10(items) {
+    const sec = document.getElementById('tv-top10-section');
+    if (!sec || !items || items.length === 0) return;
+    sec.style.display = 'block';
+    sec.className = 'carousel-section tv-top10-section';
+
+    const cardsHTML = items.map((item, idx) => {
+      const num = idx + 1;
+      const title = item.title || item.name || 'Título';
+      const poster = buildTMDBImageURL(item.poster_path, 'w185');
+      const badgeText = idx < 3 ? 'RECIENTE' : 'TOP';
+      return `
+        <button class="tv-top10-card" data-idx="${idx}" type="button">
+          <span class="tv-top10-card__num" aria-hidden="true">${num}</span>
+          <div class="tv-top10-card__poster-wrap">
+            <span class="tv-top10-card__badge ${idx < 3 ? 'is-new' : ''}">${badgeText}</span>
+            <img class="tv-top10-card__img" src="${poster}" alt="${title}" loading="lazy">
+            <div class="tv-top10-card__title">${title}</div>
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    sec.innerHTML = `
+      <div class="tv-row-header">
+        <h2 class="tv-row-title"><span>🔥</span> Top 10 del momento</h2>
+      </div>
+      <div class="carousel-section__viewport tv-row-viewport">
+        <div class="carousel-section__track tv-top10-track">
+          ${cardsHTML}
+        </div>
+      </div>
+    `;
+
+    sec.querySelectorAll('.tv-top10-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.getAttribute('data-idx'), 10);
+        const item = items[idx];
+        if (!item) return;
+        if (typeof window.openNetflixQuickModal === 'function') {
+          window.openNetflixQuickModal(item);
+        } else {
+          const type = getMediaType(item);
+          navigateTo('info.html', { id: item.id, type });
+        }
+      });
+    });
+  }
+
+  renderTVCategories(pool) {
+    const sec = document.getElementById('tv-categories-section');
+    if (!sec) return;
+    sec.style.display = 'block';
+    sec.className = 'carousel-section tv-categories-section';
+
+    const categories = [
+      { id: 28,    name: 'Acción',          icon: '💥' },
+      { id: 878,   name: 'Ciencia ficción', icon: '🚀' },
+      { id: 18,    name: 'Drama',           icon: '🎭' },
+      { id: 35,    name: 'Comedia',         icon: '😂' },
+      { id: 53,    name: 'Thriller',        icon: '🔪' },
+      { id: 12,    name: 'Aventura',        icon: '🗺️' },
+      { id: 16,    name: 'Animación',       icon: '✨' },
+      { id: 99,    name: 'Documentales',    icon: '🎬' },
+      { id: 27,    name: 'Terror',          icon: '👻' }
+    ];
+
+    const withBackdrops = (pool || []).filter(it => it && it.backdrop_path);
+
+    const cardsHTML = categories.map((cat, idx) => {
+      const matched = withBackdrops.find(it => (it.genre_ids || []).includes(cat.id)) || withBackdrops[idx % Math.max(1, withBackdrops.length)];
+      const bgUrl = matched ? buildTMDBImageURL(matched.backdrop_path, 'w300') : '';
+      return `
+        <a href="peliculas.html?genre=${cat.id}" class="tv-category-card">
+          ${bgUrl ? `<img class="tv-category-card__bg" src="${bgUrl}" alt="" loading="lazy">` : ''}
+          <span class="tv-category-card__shade"></span>
+          <span class="tv-category-card__label"><span>${cat.icon}</span> ${cat.name}</span>
+        </a>
+      `;
+    }).join('');
+
+    sec.innerHTML = `
+      <div class="tv-row-header">
+        <h2 class="tv-row-title"><span>⊞</span> Categorías</h2>
+      </div>
+      <div class="carousel-section__viewport tv-row-viewport">
+        <div class="carousel-section__track tv-categories-track">
+          ${cardsHTML}
+        </div>
+      </div>
+    `;
   }
 
   showInitialLoaders() {

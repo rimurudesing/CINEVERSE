@@ -66,14 +66,6 @@ if (typeof window !== 'undefined') {
     }
   }, true);
 
-  window.addEventListener('beforeunload', (e) => {
-    if (!isInternalNavigation) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      return (e.returnValue = '¿Deseas salir de CineVerse?');
-    }
-  }, true);
-
   // Prevenir que anuncios en segundo plano roben foco
   window.addEventListener('blur', () => {
     if (!isInternalNavigation) {
@@ -91,9 +83,9 @@ function getServer1URL(mediaType, tmdbId, season, episode) {
   const se = season ? String(season) : '1';
   const ep = episode ? String(episode) : '1';
   if (mediaType === 'movie') {
-    return 'https://vidlink.pro/movie/' + id + '?primaryColor=e50914&secondaryColor=ffffff&autoplay=false&title=true&poster=true&nextbutton=true';
+    return 'https://vidlink.pro/movie/' + id + '?primaryColor=e50914&secondaryColor=ffffff&autoplay=true&title=true&poster=true&nextbutton=true';
   } else {
-    return 'https://vidlink.pro/tv/' + id + '/' + se + '/' + ep + '?primaryColor=e50914&secondaryColor=ffffff&autoplay=false&title=true&poster=true&nextbutton=true';
+    return 'https://vidlink.pro/tv/' + id + '/' + se + '/' + ep + '?primaryColor=e50914&secondaryColor=ffffff&autoplay=true&title=true&poster=true&nextbutton=true';
   }
 }
 
@@ -166,7 +158,7 @@ class WatchPageController {
     this.episode = null;
     this.currentServer = 'vidlink';
     this.isAnimeMode = false;
-    this.smartlinkUrl = 'https://www.effectivecpmnetwork.com/n8bfacm3rn?key=dae2ae5c2f289ded4d55b6217baeed0c';
+    this.smartlinkUrl = null;
   }
 
   async init() {
@@ -203,70 +195,73 @@ class WatchPageController {
       return;
     }
 
-    this.currentUser = await getCurrentUser();
-
-    // Cargar smartlink dinámico
-    try {
-      const settings = await getGlobalSettings();
-      if (settings?.smartlink_url) {
-        this.smartlinkUrl = settings.smartlink_url;
-      }
-    } catch(e) {}
-
-    // AdBlock check disabled - 100% clean experience
     // Default to season 1, episode 1 if playing a show and not specified
     if (this.mediaType === 'tv') {
       if (!this.season) this.season = 1;
       if (!this.episode) this.episode = 1;
     }
 
-    try {
-      // 1. Cargar detalles del recurso
-      if (this.mediaType === 'movie') {
-        this.mediaDetails = await api.getMovieDetails(this.mediaId);
-      } else {
-        this.mediaDetails = await api.getTVDetails(this.mediaId);
-      }
-
-      if (!this.mediaDetails) {
-        document.getElementById('player-area-root').innerHTML =
-          `<div style="text-align:center;padding:5rem;color:var(--text-secondary)">Error al cargar el contenido.</div>`;
-        return;
-      }
-
-      // 2. Detectar si el contenido es un Anime
-      const isAnimeGenre = this.mediaDetails.genres?.some(g => g.id === 16);
-      const isJapaneseOrigin = this.mediaDetails.original_language === 'ja' || 
-                               (Array.isArray(this.mediaDetails.origin_country) && this.mediaDetails.origin_country.includes('JP'));
-      const isAnime = this.isAnimeMode || (isAnimeGenre && isJapaneseOrigin) || (params.get('server') === 'anime');
-      this.isAnime = isAnime;
-
-      // Selección de servidor predeterminado
-      const explicitServer = params.get('server');
-      const savedServer = localStorage.getItem('cineverse_player_server') || 'server1';
-      if (explicitServer) {
-        this.currentServer = explicitServer;
-      } else if (['server1', 'server2', 'server3', 'server4', 'server5'].includes(savedServer)) {
-        this.currentServer = savedServer;
-      } else {
-        this.currentServer = 'server1';
-      }
-
-      // 3. Actualizar título de pestaña
-      const title = this.mediaDetails.title || this.mediaDetails.name;
-      document.title = `${title} — CineVerse`;
-
-      // 4. Renderizar UI
-      this.renderPlayer();
-      this.renderMeta();
-      this.renderSidebar();
-
-      // 4. Guardar historial
-      this.saveToWatchHistory();
-
-    } catch (err) {
-      console.error('Error en WatchPageController:', err);
+    // Selección inmediata de servidor predeterminado (en TV priorizamos server1 VidLink por velocidad y compatibilidad)
+    const explicitServer = params.get('server');
+    const isTV = document.documentElement.classList.contains('tv-mode');
+    const savedServer = localStorage.getItem('cineverse_player_server') || 'server1';
+    if (explicitServer) {
+      this.currentServer = explicitServer;
+    } else if (['server1', 'server2', 'server3', 'server4', 'server5'].includes(savedServer)) {
+      this.currentServer = savedServer;
+    } else {
+      this.currentServer = 'server1';
     }
+    this.isAnime = this.isAnimeMode || (params.get('server') === 'anime');
+
+    // Arranque INSTANTÁNEO del reproductor sin esperar a auth/settings/TMDB
+    this.renderPlayer();
+
+    // Cargar usuario, ajustes y detalles TMDB en paralelo en segundo plano
+    Promise.all([
+      getCurrentUser().catch(() => null),
+      getGlobalSettings().catch(() => null),
+      (this.mediaType === 'movie'
+        ? api.getMovieDetails(this.mediaId)
+        : api.getTVDetails(this.mediaId)
+      ).catch(() => null)
+    ]).then(([user, settings, details]) => {
+      this.currentUser = user;
+      if (settings?.smartlink_url) {
+        this.smartlinkUrl = settings.smartlink_url;
+      }
+      if (!details) return;
+
+      this.mediaDetails = details;
+      const isAnimeGenre = details.genres?.some(g => g.id === 16);
+      const isJapaneseOrigin = details.original_language === 'ja' ||
+                               (Array.isArray(details.origin_country) && details.origin_country.includes('JP'));
+      this.isAnime = this.isAnimeMode || (isAnimeGenre && isJapaneseOrigin) || (params.get('server') === 'anime');
+
+      const title = details.title || details.name;
+      if (title) document.title = `${title} — CineVerse`;
+
+      this.renderMeta();
+      if (!isTV) {
+        this.renderSidebar();
+      }
+
+      // Inyectar selector de episodios si es serie sin recargar el iframe
+      if (this.mediaType === 'tv' && !document.getElementById('episode-bar-root')) {
+        const epHtml = this.buildEpisodeBar();
+        if (epHtml) {
+          const castBar = document.getElementById('wvc-cast-bar');
+          if (castBar) {
+            castBar.insertAdjacentHTML('afterend', epHtml);
+            this.bindEpisodeBarEvents();
+          }
+        }
+      }
+
+      this.saveToWatchHistory();
+    }).catch(err => {
+      console.error('Error en WatchPageController:', err);
+    });
   }
 
   // ── Reproductor Multi-Servidor ───────────────────────────────────────────
@@ -300,12 +295,59 @@ class WatchPageController {
 
   buildServersBar() {
     const s = this.currentServer;
+    const isTV = document.documentElement.classList.contains('tv-mode');
     const isS1 = s === 'server1' || s === 'vidlink' || !s;
     const isS2 = s === 'server2' || s === 'multiembed' || s === 'smashy';
     const isS3 = s === 'server3' || s === 'autoembed' || s === '2embed' || s === 'espanol' || s === 'videasy';
     const isS4 = s === 'server4' || s === 'vidsrc' || s === 'vidsrcpm';
     const isS5 = s === 'server5' || s === 'vimeus';
 
+    // En TV: layout de 2 filas — servidores arriba (fila 1), acciones abajo (fila 2)
+    // para que todo quepa sin cortar botones
+    if (isTV) {
+      return `
+        <div class="player-servers-header" id="player-servers-header" style="flex-direction:column;gap:0.3rem;padding:0.3rem 0.5rem;">
+          <!-- Fila 1: Servidores -->
+          <div class="player-servers-list" style="width:100%;justify-content:flex-start;">
+            <button class="server-tab ${isS1 ? 'active' : ''}" data-server="server1" title="VidLink HD">
+              <span class="server-tab__icon">⚡</span><span class="server-tab__name">S1</span>
+            </button>
+            <button class="server-tab ${isS2 ? 'active' : ''}" data-server="server2" title="Multiembed ESP">
+              <span class="server-tab__icon">🌍</span><span class="server-tab__name">S2</span>
+            </button>
+            <button class="server-tab ${isS3 ? 'active' : ''}" data-server="server3" title="2Embed Anime">
+              <span class="server-tab__icon">🎌</span><span class="server-tab__name">S3</span>
+            </button>
+            <button class="server-tab ${isS4 ? 'active' : ''}" data-server="server4" title="Vidsrc.pm">
+              <span class="server-tab__icon">🛡️</span><span class="server-tab__name">S4</span>
+            </button>
+            <button class="server-tab ${isS5 ? 'active' : ''}" data-server="server5" title="Servidor 5">
+              <span class="server-tab__icon">🎬</span><span class="server-tab__name">S5</span>
+            </button>
+            <span style="flex:1;"></span>
+            <!-- Indicador de estado del servidor activo -->
+            <span id="tv-server-status" style="font-size:0.65rem;color:#aaa;padding:0 0.3rem;align-self:center;"></span>
+          </div>
+          <!-- Fila 2: Acciones -->
+          <div class="player-quick-actions" style="width:100%;display:flex;gap:0.3rem;align-items:center;justify-content:space-between;">
+            <button class="server-tab" id="player-play-tap-btn" style="background:#e50914;border-color:#e50914;color:#fff;font-weight:700;flex:1;">
+              <span class="server-tab__icon">▶</span><span class="server-tab__name">Play / Pausar</span>
+            </button>
+            <button class="server-tab" id="player-cursor-tv-btn" style="flex:1;">
+              <span class="server-tab__icon">🖱️</span><span class="server-tab__name">Puntero TV</span>
+            </button>
+            <button class="server-tab" id="player-next-server-btn" style="flex:1;">
+              <span class="server-tab__icon">🔄</span><span class="server-tab__name">Cambiar</span>
+            </button>
+            <button class="server-tab" id="player-fullscreen-btn" style="background:rgba(229,9,20,0.25);border-color:rgba(229,9,20,0.6);color:#fff;flex:1;">
+              <span class="server-tab__icon">⛶</span><span class="server-tab__name">Pantalla Completa</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // Desktop/móvil: layout original de 1 fila
     return `
       <div class="player-servers-header" id="player-servers-header">
         <div class="player-servers-list">
@@ -335,37 +377,301 @@ class WatchPageController {
             <span class="server-tab__name">Servidor 5</span>
           </button>
         </div>
+        <div class="player-quick-actions" style="display:flex;gap:0.5rem;align-items:center;margin-left:auto;flex-wrap:wrap;">
+          <button class="server-tab" id="player-play-tap-btn" title="Iniciar / Pausar reproducción en el centro del video (Especial TV)" style="background:#e50914;border-color:#e50914;color:#fff;font-weight:700;">
+            <span class="server-tab__icon">▶</span>
+            <span class="server-tab__name">Play / Pausar</span>
+          </button>
+          <button class="server-tab" id="player-cursor-tv-btn" title="Activar puntero virtual con las flechas del control remoto">
+            <span class="server-tab__icon">🖱️</span>
+            <span class="server-tab__name">Puntero TV</span>
+          </button>
+          <button class="server-tab" id="player-next-server-btn" title="Cambiar al siguiente servidor si no carga">
+            <span class="server-tab__icon">🔄</span>
+            <span class="server-tab__name">Cambiar</span>
+          </button>
+          <button class="server-tab" id="player-fullscreen-btn" title="Pantalla Completa / Modo Cine" style="background:rgba(229,9,20,0.18);border-color:rgba(229,9,20,0.45);color:#fff;">
+            <span class="server-tab__icon">⛶</span>
+            <span class="server-tab__name">Pantalla Completa</span>
+          </button>
+        </div>
       </div>
     `;
   }
 
   bindServerTabs() {
-    const tabs = document.querySelectorAll('.server-tab');
+    const tabs = document.querySelectorAll('.server-tab[data-server]');
     const iframe = document.getElementById('vimeus-iframe');
+    const switchServer = (serverKey) => {
+      if (!serverKey || serverKey === this.currentServer) return;
+      if (window.__cvAutoSwitchTimer) {
+        clearTimeout(window.__cvAutoSwitchTimer);
+        window.__cvAutoSwitchTimer = null;
+      }
+      const targetTab = document.querySelector(`.server-tab[data-server="${serverKey}"]`);
+      tabs.forEach(t => t.classList.remove('active'));
+      if (targetTab) targetTab.classList.add('active');
+      this.currentServer = serverKey;
+      localStorage.setItem('cineverse_player_server', serverKey);
+
+      const newUrl = this.getServerURL(serverKey);
+      if (iframe) {
+        iframe._cvLoaded = false;
+        const statusEl = document.getElementById('tv-server-status');
+        const serverLabels = {
+          server1: 'VidLink HD',
+          server2: 'Multiembed (Español)',
+          server3: '2Embed (Anime)',
+          server4: 'Vidsrc.pm',
+          server5: 'Servidor 5'
+        };
+        if (statusEl) statusEl.textContent = `Cargando ${serverLabels[serverKey] || serverKey}...`;
+        showToast(`⚡ Cambiando a ${serverLabels[serverKey] || 'Servidor'}...`, 'info');
+        iframe.src = newUrl;
+      }
+    };
+
     tabs.forEach(tab => {
       tab.addEventListener('click', (e) => {
         e.stopPropagation();
-        const serverKey = tab.dataset.server;
-        if (!serverKey || serverKey === this.currentServer) return;
-        tabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        this.currentServer = serverKey;
-        localStorage.setItem('cineverse_player_server', serverKey);
-        
-        const newUrl = this.getServerURL(serverKey);
-        if (iframe) {
-          iframe.src = newUrl;
-          const serverLabels = {
-            server1: 'VidLink HD',
-            server2: 'Multiembed (Español)',
-            server3: '2Embed (Anime)',
-            server4: 'Vidsrc.pm',
-            server5: 'Servidor 5'
-          };
-          showToast(`Cambiando a ${serverLabels[serverKey] || 'Servidor'}... 🔄`, 'info');
-        }
+        switchServer(tab.dataset.server);
       });
     });
+
+    const nextServerBtn = document.getElementById('player-next-server-btn');
+    if (nextServerBtn) {
+      nextServerBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const order = ['server1', 'server2', 'server3', 'server4', 'server5'];
+        const idx = order.indexOf(this.currentServer);
+        const nextKey = order[(idx + 1) % order.length];
+        switchServer(nextKey);
+      });
+    }
+
+    const playTapBtn = document.getElementById('player-play-tap-btn');
+    if (playTapBtn) {
+      playTapBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        // Si el puntero TV está activo O si acaba de hacer tap (<600ms), ignorar
+        // Fire TV envía keydown(Enter) + click sintético en el mismo frame → el lock evita el doble toggle
+        if (window.__cvPointerActive) return;
+        if (window.__cvTapLock && (Date.now() - window.__cvTapLock) < 600) return;
+        const playerEl = document.getElementById('vimeus-iframe') || document.getElementById('vimeus-player-wrapper');
+        if (!playerEl) return;
+        const rect = playerEl.getBoundingClientRect();
+        const cx = (rect.left + rect.width / 2) / window.innerWidth;
+        const cy = (rect.top + rect.height / 2) / window.innerHeight;
+        if (window.CineVerseNative && typeof window.CineVerseNative.tapAtRatio === 'function') {
+          window.__cvTapLock = Date.now();
+          window.CineVerseNative.tapAtRatio(cx, cy);
+          showToast('▶ Play / Pausa', 'info');
+        } else {
+          playerEl.focus();
+          playerEl.click();
+        }
+      });
+    }
+
+    // Modo Puntero TV para controlar cualquier botón dentro del iframe con las flechas del control remoto
+    const cursorTvBtn = document.getElementById('player-cursor-tv-btn');
+    if (cursorTvBtn) {
+      // Limpiar cualquier pointer activo que haya llegado desde otra página
+      window.__cvPointerActive = false;
+      window.__cvTapLock = 0;  // Resetear lock al entrar a la página
+      let pointerActive = false;
+      let px = 0.5;
+      let py = 0.45;
+      let cursorDot = null;
+      let _tvFsObserver = null;
+
+      // attachDot: re-coloca el dot en el contenedor correcto (nativo o CSS fullscreen)
+      const attachDot = () => {
+        if (!cursorDot) return;
+        if (document.fullscreenElement || document.webkitFullscreenElement) {
+          showToast('💡 Usa "Pantalla Completa" de la barra superior para mantener el Puntero TV visible', 'info');
+        }
+        const targetHost = document.body;
+        if (cursorDot.parentElement !== targetHost) {
+          targetHost.appendChild(cursorDot);
+        }
+        cursorDot.style.zIndex = '2147483647';
+      };
+
+      const stopPointer = () => {
+        pointerActive = false;
+        window.__cvPointerActive = false;
+        if (cursorDot) { cursorDot.remove(); cursorDot = null; }
+        if (_tvFsObserver) { _tvFsObserver.disconnect(); _tvFsObserver = null; }
+        cursorTvBtn.classList.remove('active');
+        window.removeEventListener('keydown', onPointerKey, true);
+        document.removeEventListener('fullscreenchange', attachDot);
+        document.removeEventListener('webkitfullscreenchange', attachDot);
+      };
+      window.__cvStopPointer = () => {
+        if (pointerActive) {
+          stopPointer();
+          cursorTvBtn.focus({ preventScroll: true });
+        }
+      };
+
+      let _dotRaf = 0;
+      const updateDot = () => {
+        if (!cursorDot || _dotRaf) return;
+        _dotRaf = requestAnimationFrame(() => {
+          _dotRaf = 0;
+          if (!cursorDot) return;
+          const tx = Math.round(px * window.innerWidth);
+          const ty = Math.round(py * window.innerHeight);
+          cursorDot.style.transform = `translate3d(${tx}px, ${ty}px, 0) translate(-50%, -50%)`;
+        });
+      };
+
+      let _lastMoveTime = 0;
+      let _repeatCount = 0;
+      const onPointerKey = (ev) => {
+        if (!pointerActive) return;
+        const now = Date.now();
+        if (now - _lastMoveTime < 160) {
+          _repeatCount = Math.min(_repeatCount + 1, 6);
+        } else {
+          _repeatCount = 0;
+        }
+        // Velocidad rápida base (4.5%) con aceleración progresiva al mantener pulsado (hasta 9.5%)
+        const step = 0.045 + _repeatCount * 0.0083;
+        if (ev.key === 'ArrowLeft' || ev.keyCode === 37 || ev.keyCode === 21) {
+          ev.preventDefault(); ev.stopImmediatePropagation();
+          _lastMoveTime = now;
+          px = Math.max(0.02, px - step); updateDot();
+        } else if (ev.key === 'ArrowRight' || ev.keyCode === 39 || ev.keyCode === 22) {
+          ev.preventDefault(); ev.stopImmediatePropagation();
+          _lastMoveTime = now;
+          px = Math.min(0.98, px + step); updateDot();
+        } else if (ev.key === 'ArrowUp' || ev.keyCode === 38 || ev.keyCode === 19) {
+          ev.preventDefault(); ev.stopImmediatePropagation();
+          _lastMoveTime = now;
+          py = Math.max(0.02, py - step); updateDot();
+        } else if (ev.key === 'ArrowDown' || ev.keyCode === 40 || ev.keyCode === 20) {
+          ev.preventDefault(); ev.stopImmediatePropagation();
+          _lastMoveTime = now;
+          py = Math.min(0.98, py + step); updateDot();
+        } else if (ev.key === 'Enter' || ev.keyCode === 13 || ev.keyCode === 23) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          // Lockout de 600ms: bloquea cualquier click sintético que Fire TV envíe
+          // después del keydown (el remote manda keydown+click en el mismo frame)
+          window.__cvTapLock = Date.now();
+          // Blurear el elemento enfocado ANTES del tap para que no reciba el click sintético
+          if (document.activeElement && document.activeElement !== document.body) {
+            document.activeElement.blur();
+          }
+          if (window.CineVerseNative && typeof window.CineVerseNative.tapAtRatio === 'function') {
+            window.CineVerseNative.tapAtRatio(px, py);
+            // UN solo tapAtRatio — suficiente y predecible
+          }
+        } else if (ev.key === 'Escape' || ev.key === 'Backspace' || ev.keyCode === 4) {
+          ev.preventDefault(); ev.stopImmediatePropagation();
+          if (document.body.classList.contains('tv-player-fullscreen')) {
+            document.body.classList.remove('tv-player-fullscreen');
+          }
+          stopPointer();
+          cursorTvBtn.focus();
+        }
+      };
+
+      cursorTvBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (pointerActive) {
+          stopPointer();
+          return;
+        }
+        pointerActive = true;
+        window.__cvPointerActive = true;
+        cursorTvBtn.classList.add('active');
+        cursorDot = document.createElement('div');
+        cursorDot.id = 'cv-tv-pointer-dot';
+        cursorDot.style.cssText = [
+          'position:fixed',
+          'left:0',
+          'top:0',
+          'z-index:2147483647',
+          'width:28px',
+          'height:28px',
+          'border-radius:50%',
+          'background:#e50914',
+          'border:3px solid #fff',
+          'will-change:transform',
+          'pointer-events:none',
+          'transition:none'
+        ].join(';') + ';';
+        attachDot();
+        px = 0.5; py = 0.45;
+        updateDot();
+        window.addEventListener('keydown', onPointerKey, true);
+        document.addEventListener('fullscreenchange', attachDot);
+        document.addEventListener('webkitfullscreenchange', attachDot);
+
+        // Observar cambios de clase en body para CSS fullscreen (tv-player-fullscreen)
+        _tvFsObserver = new MutationObserver(() => {
+          if (cursorDot) {
+            attachDot();
+            updateDot();
+          }
+        });
+        _tvFsObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+        showToast('🖱️ Puntero TV activo — flechas: mover · OK: clic · Atrás: salir', 'info');
+      });
+    }
+
+    const fsBtn = document.getElementById('player-fullscreen-btn');
+    const wrapper = document.getElementById('vimeus-player-wrapper');
+    if (fsBtn && wrapper) {
+      let _isTVFS = false;
+
+      // Escuchar el botón Atrás del control remoto para salir de fullscreen CSS
+      const onFSBack = (ev) => {
+        if (!_isTVFS) return;
+        const isBack = ev.key === 'Escape' || ev.key === 'Backspace' || ev.keyCode === 4 || ev.keyCode === 461;
+        if (isBack && !window.__cvPointerActive) {
+          ev.preventDefault(); ev.stopImmediatePropagation();
+          document.body.classList.remove('tv-player-fullscreen');
+          _isTVFS = false;
+          window.removeEventListener('keydown', onFSBack, true);
+          showToast('▶ Saliste de pantalla completa', 'info');
+        }
+      };
+
+      fsBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (document.documentElement.classList.contains('tv-mode') || IS_NATIVE) {
+          _isTVFS = !document.body.classList.contains('tv-player-fullscreen');
+          document.body.classList.toggle('tv-player-fullscreen', _isTVFS);
+          if (_isTVFS) {
+            showToast('⛶ Pantalla completa — Pulsa Atrás para salir', 'info');
+            window.addEventListener('keydown', onFSBack, true);
+          } else {
+            window.removeEventListener('keydown', onFSBack, true);
+          }
+          return;
+        }
+        try {
+          if (document.fullscreenElement) {
+            await document.exitFullscreen();
+          } else if (wrapper.requestFullscreen) {
+            await wrapper.requestFullscreen();
+          } else if (wrapper.webkitRequestFullscreen) {
+            wrapper.webkitRequestFullscreen();
+          } else {
+            document.body.classList.toggle('theater-mode');
+            document.querySelector('.theater-overlay')?.classList.toggle('active');
+          }
+        } catch {
+          document.body.classList.toggle('theater-mode');
+          document.querySelector('.theater-overlay')?.classList.toggle('active');
+        }
+      });
+    }
   }
 
   renderActualPlayer(playerRoot, vimeusURL) {
@@ -377,6 +683,7 @@ class WatchPageController {
     });
 
     const initialSrc = this.getServerURL(this.currentServer);
+    const isTVMode = document.documentElement.classList.contains('tv-mode');
 
     playerRoot.innerHTML = `
       ${this.buildServersBar()}
@@ -385,13 +692,9 @@ class WatchPageController {
         width: 100%;
         aspect-ratio: 16/9;
         background: #000;
-        border-radius: var(--radius-lg);
-        overflow: hidden;
-        border: 1px solid var(--border-subtle);
-        box-shadow: 0 20px 60px rgba(0,0,0,0.8), 0 0 0 1px rgba(229,9,20,0.15);
-        transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+        ${isTVMode ? '' : 'border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border-subtle); box-shadow: 0 20px 60px rgba(0,0,0,0.8), 0 0 0 1px rgba(229,9,20,0.15); transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);'}
       ">
-        <!-- Glow rojo en la parte inferior del player -->
+        ${isTVMode ? '' : `<!-- Glow rojo en la parte inferior del player -->
         <div style="
           position: absolute;
           bottom: -20px; left: 50%;
@@ -399,14 +702,15 @@ class WatchPageController {
           width: 60%; height: 40px;
           background: radial-gradient(ellipse, rgba(229,9,20,0.4) 0%, transparent 70%);
           pointer-events: none; z-index: 0;
-        "></div>
+        "></div>`}
 
                 <iframe
           id="vimeus-iframe"
           src="${initialSrc}"
+          tabindex="-1"
           style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; display: block;"
           allowfullscreen
-          referrerpolicy="origin"
+          referrerpolicy="no-referrer"
           allow="autoplay; fullscreen; picture-in-picture; encrypted-media; accelerometer; gyroscope; clipboard-write; web-share"
         ></iframe>
 
@@ -456,7 +760,7 @@ class WatchPageController {
       ${this.buildCastButton()}
 
       <!-- Barra inferior de opciones del player (solo series) -->
-      ${this.mediaType === 'tv' ? this.buildEpisodeBar() : ''}
+      ${this.mediaType === 'tv' && this.mediaDetails ? this.buildEpisodeBar() : ''}
     `;
 
     // Vincular eventos del botón de Cast y PiP
@@ -467,6 +771,115 @@ class WatchPageController {
     // Vincular eventos del selector de episodios (series)
     if (this.mediaType === 'tv') {
       this.bindEpisodeBarEvents();
+    }
+
+    // En modo TV: enfocar botón Play y enviar auto-tap al iframe para iniciar reproducción
+    if (document.documentElement.classList.contains('tv-mode')) {
+      // 1. Enfocar botón play inmediatamente
+      setTimeout(() => {
+        document.getElementById('player-play-tap-btn')?.focus();
+      }, 150);
+
+      // 2. Auto-tap nativo al iframe cuando esté cargado
+      // UN solo tap por intento — el triple tap causaba play→pause→play
+      const doAutoTap = () => {
+        // No hacer auto-tap si el usuario interactuó manualmente en los últimos 3s
+        if (window.__cvTapLock && (Date.now() - window.__cvTapLock) < 3000) return;
+        const playerEl = document.getElementById('vimeus-iframe') || document.getElementById('vimeus-player-wrapper');
+        if (!playerEl) return;
+        const rect = playerEl.getBoundingClientRect();
+        const cx = (rect.left + rect.width / 2) / window.innerWidth;
+        const cy = (rect.top + rect.height / 2) / window.innerHeight;
+        if (window.CineVerseNative && typeof window.CineVerseNative.tapAtRatio === 'function') {
+          // Solo UN toque para iniciar — evita el toggle doble play/pause
+          window.CineVerseNative.tapAtRatio(cx, cy);
+          // Devolver el foco al botón Play/Pausar para que el D-Pad no se pierda dentro del iframe
+          if (!window.__cvPointerActive) {
+            setTimeout(() => {
+              if (!window.__cvPointerActive) {
+                document.getElementById('player-play-tap-btn')?.focus({ preventScroll: true });
+              }
+            }, 150);
+          }
+        }
+      };
+
+      // Primer intento a 2.5s — el iframe necesita ~2s para cargar el reproductor externo
+      setTimeout(doAutoTap, 2500);
+      // Segundo intento a 5.5s por si el reproductor tardó más (una sola vez, no triple)
+      setTimeout(doAutoTap, 5500);
+
+      // 3. Auto-switch de servidor en TV: si el servidor no reproduce en 14s, intentar el siguiente
+      //    Detectamos que el reproductor está atascado si el iframe no ha cambiado de readyState
+      const serverOrder = ['server1', 'server2', 'server3', 'server4', 'server5'];
+      let _autoSwitchAttempts = 0;
+      const maxAutoSwitchAttempts = 4; // Intentar máximo 4 servidores
+
+      const tryNextServerIfStuck = () => {
+        if (_autoSwitchAttempts >= maxAutoSwitchAttempts) return;
+        const iframe = document.getElementById('vimeus-iframe');
+        if (!iframe) return;
+
+        // Comprobar si el iframe sigue mostrando "about:blank" o tiene contentDocument vacío
+        // (señal de que no cargó correctamente el reproductor externo)
+        let isStuck = false;
+        try {
+          const src = iframe.src || '';
+          // Si el src tiene contenido pero el body del iframe sigue vacío tras 14s = atascado
+          if (src && src !== 'about:blank') {
+            // No podemos leer el contenido del iframe cross-origin, pero sí detectar
+            // si el iframe se cargó sin error mirando el evento de carga
+            isStuck = !iframe._cvLoaded;
+          }
+        } catch (_) {}
+
+        if (isStuck) {
+          _autoSwitchAttempts++;
+          const currentIdx = serverOrder.indexOf(this.currentServer);
+          const nextServer = serverOrder[(currentIdx + 1) % serverOrder.length];
+          const statusEl = document.getElementById('tv-server-status');
+          if (statusEl) statusEl.textContent = `S${currentIdx + 1} no cargó → probando S${(currentIdx % 5) + 2}...`;
+
+          // Cambiar al siguiente servidor
+          const targetTab = document.querySelector(`.server-tab[data-server="${nextServer}"]`);
+          document.querySelectorAll('.server-tab[data-server]').forEach(t => t.classList.remove('active'));
+          if (targetTab) targetTab.classList.add('active');
+          this.currentServer = nextServer;
+          localStorage.setItem('cineverse_player_server', nextServer);
+          iframe.src = this.getServerURL(nextServer);
+          iframe._cvLoaded = false;
+
+          showToast(`⚡ Servidor ${currentIdx + 1} no respondió → cambiando a Servidor ${(currentIdx % 5) + 2}...`, 'info');
+
+          // Reintentar auto-tap en el nuevo servidor
+          setTimeout(doAutoTap, 3000);
+          // Programar otro intento de auto-switch si este tampoco funciona
+          window.__cvAutoSwitchTimer = setTimeout(tryNextServerIfStuck, 16000);
+        } else if (statusEl) {
+          statusEl.textContent = '';
+        }
+      };
+
+      // Marcar cuando el iframe termina de cargar su URL inicial
+      const iframe = document.getElementById('vimeus-iframe');
+      if (iframe) {
+        iframe._cvLoaded = false;
+        iframe.addEventListener('load', () => {
+          if (!iframe.src || iframe.src === 'about:blank') return;
+          iframe._cvLoaded = true;
+          const statusEl = document.getElementById('tv-server-status');
+          if (statusEl) statusEl.textContent = '';
+          // Si el iframe robó el foco al cargar (y Puntero TV no está activo), devolverlo al UI
+          if (document.documentElement.classList.contains('tv-mode') && !window.__cvPointerActive) {
+            if (document.activeElement === iframe) {
+              iframe.blur();
+              (window.__cvLastFocusedEl || document.getElementById('player-play-tap-btn'))?.focus({ preventScroll: true });
+            }
+          }
+        }, { once: false });
+        // Primer chequeo a 14s — si no cargó, switch automático
+        window.__cvAutoSwitchTimer = setTimeout(tryNextServerIfStuck, 14000);
+      }
     }
   }
 
@@ -766,14 +1179,7 @@ class WatchPageController {
     });
 
     overlay.addEventListener('click', () => {
-      // Abrir el Smartlink de Adsterra de forma segura por acción de click
-      try {
-        window.open(this.smartlinkUrl, '_blank');
-      } catch (err) {
-        console.error('Error abriendo smartlink:', err);
-      }
-
-      // Iniciar el trailer simulado y la cuenta atrás
+      // Iniciar reproducción directamente sin redirecciones de anuncios
       this.startCountdownAd(playerRoot, vimeusURL);
     });
   }
@@ -893,9 +1299,6 @@ class WatchPageController {
  
            const unlockBtn = document.getElementById('unlock-player-btn');
            unlockBtn?.addEventListener('click', () => {
-             try {
-               window.open(this.smartlinkUrl, '_blank');
-             } catch(e) {}
              showToast("¡Reproductor desbloqueado!", "success");
              this.renderActualPlayer(playerRoot, vimeusURL);
            });
@@ -1070,7 +1473,21 @@ class WatchPageController {
 
       const iframe = document.getElementById('vimeus-iframe');
       if (iframe) {
-        iframe.src = this.getServerURL(this.currentServer);
+        const nextUrl = this.getServerURL(this.currentServer);
+        // Flush limpio con about:blank antes de cargar nuevo episodio (evita lag y bloqueo GPU en TV)
+        iframe.src = 'about:blank';
+        setTimeout(() => {
+          iframe.src = nextUrl;
+          // Evitar que el nuevo reproductor robe el foco del D-Pad en modo TV
+          if (document.documentElement.classList.contains('tv-mode') && !window.__cvPointerActive) {
+            setTimeout(() => {
+              if (!window.__cvPointerActive && document.activeElement === iframe) {
+                iframe.blur();
+                (window.__cvLastFocusedEl || document.getElementById('player-play-tap-btn'))?.focus({ preventScroll: true });
+              }
+            }, 350);
+          }
+        }, 30);
         showToast(`T${seasonNum} E${epNum} cargando...`, 'info');
         this.saveToWatchHistory();
       }
@@ -1221,6 +1638,277 @@ class WatchPageController {
       const episode = parseInt(epInput.value);
       selectAndPlay(season, episode);
     });
+
+    // ── TV: use native overlay panel instead of dropdowns ─────────────────────
+    if (document.documentElement.classList.contains('tv-mode')) {
+      this._bindEpisodeBarTV({
+        seasonTrig, seasonDrop, seasonInput, seasonDisp,
+        epTrig, epDrop, epInput, epDisp,
+        modal, modalTabs,
+        seasons, selectAndPlay, renderDrawer
+      });
+    }
+  }
+
+  /**
+   * TV D-Pad episode/season selector.
+   *
+   * Strategy: bypass the custom dropdowns entirely in TV mode.
+   * Instead, inject a full-screen overlay panel with native <button> elements
+   * for each season/episode. tv.js handles OK→click natively on <button>,
+   * so no keydown conflicts. The overlay closes on Back/Escape.
+   */
+  _bindEpisodeBarTV({ seasonTrig, seasonDrop, seasonInput, seasonDisp,
+                      epTrig, epDrop, epInput, epDisp,
+                      modal, modalTabs,
+                      seasons, selectAndPlay, renderDrawer }) {
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    const currentSeason  = () => parseInt(seasonInput.value)  || 1;
+    const currentEpisode = () => parseInt(epInput.value) || 1;
+
+    /** Close any open dropdown (keep puntero-TV clicks working) */
+    const closeDropdowns = () => {
+      seasonDrop?.classList.remove('open');
+      epDrop?.classList.remove('open');
+    };
+
+    // Shared overlay element (created once, reused — display:none evita capas compositoras sobre el video)
+    let _tvOverlay = null;
+    const getOverlay = () => {
+      if (_tvOverlay) return _tvOverlay;
+      _tvOverlay = document.createElement('div');
+      _tvOverlay.id = 'tv-ep-overlay';
+      _tvOverlay.setAttribute('role', 'dialog');
+      _tvOverlay.setAttribute('aria-modal', 'true');
+      _tvOverlay.style.cssText = [
+        'position:fixed;inset:0;z-index:99999;',
+        'background:rgba(7,7,10,0.92);',
+        'display:none;flex-direction:column;',
+        'align-items:center;justify-content:center;',
+        'gap:1.25rem;padding:2rem;',
+        'pointer-events:none;'
+      ].join('');
+      document.body.appendChild(_tvOverlay);
+      return _tvOverlay;
+    };
+
+    /**
+     * Show the TV overlay with a title and an array of {label, value, selected} items.
+     * onSelect(value) is called when the user confirms a choice.
+     */
+    const showTVOverlay = (title, items, onSelect) => {
+      closeDropdowns();
+      const overlay = getOverlay();
+      overlay.innerHTML = '';
+
+      // Title
+      const h = document.createElement('div');
+      h.textContent = title;
+      h.style.cssText = 'color:#fff;font-size:1.5rem;font-weight:800;letter-spacing:0.04em;margin-bottom:0.25rem;';
+      overlay.appendChild(h);
+
+      // Scroll container for buttons
+      const grid = document.createElement('div');
+      grid.id = 'tv-ep-grid';
+      grid.style.cssText = [
+        'display:flex;flex-wrap:wrap;gap:0.65rem;',
+        'justify-content:center;align-content:flex-start;',
+        'max-height:70vh;max-width:960px;overflow-y:auto;',
+        'padding:0.75rem 1rem;',
+        'scrollbar-width:thin;'
+      ].join('');
+      overlay.appendChild(grid);
+
+      let firstSelected = null;
+      const frag = document.createDocumentFragment();
+      items.forEach(({ label, value, selected }) => {
+        const btn = document.createElement('button');
+        btn.textContent = label;
+        btn.dataset.value = value;
+        if (selected) btn.dataset.selected = 'true';
+        btn.style.cssText = [
+          'min-width:110px;padding:0.65rem 1.1rem;',
+          'border-radius:999px;border:2px solid ',
+          selected ? 'var(--accent-red)' : 'rgba(255,255,255,0.2)',
+          ';background:',
+          selected ? 'rgba(229,9,20,0.28)' : 'rgba(255,255,255,0.08)',
+          ';color:#fff;font-size:0.95rem;font-weight:',
+          selected ? '800' : '500',
+          ';cursor:pointer;outline:none;'
+        ].join('');
+
+        // Click handler — tv.js triggers this via OK button
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideTVOverlay();
+          onSelect(parseInt(btn.dataset.value));
+        });
+
+        frag.appendChild(btn);
+        if (selected && !firstSelected) firstSelected = btn;
+      });
+      grid.appendChild(frag);
+
+      // Show overlay immediately (sin opacity transition que provoca lag sobre video)
+      overlay.style.display = 'flex';
+      overlay.style.pointerEvents = 'all';
+      const targetBtn = firstSelected || grid.querySelector('button');
+      if (targetBtn) {
+        targetBtn.focus({ preventScroll: true });
+        targetBtn.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+      }
+
+      // Close on Escape / Back (keyCode 4)
+      const onKey = (e) => {
+        if (e.keyCode === 4 || e.key === 'Escape' || e.key === 'Backspace') {
+          e.preventDefault();
+          e.stopPropagation();
+          hideTVOverlay();
+        }
+      };
+      document.addEventListener('keydown', onKey, true);
+      overlay._closeKeyHandler = onKey;
+    };
+
+    const hideTVOverlay = () => {
+      const overlay = _tvOverlay;
+      if (!overlay) return;
+      overlay.style.display = 'none';
+      overlay.style.pointerEvents = 'none';
+      if (overlay._closeKeyHandler) {
+        document.removeEventListener('keydown', overlay._closeKeyHandler, true);
+        overlay._closeKeyHandler = null;
+      }
+      if (overlay._returnFocusEl) {
+        overlay._returnFocusEl.focus({ preventScroll: true });
+        overlay._returnFocusEl = null;
+      }
+    };
+    window.__cvHideEpOverlay = hideTVOverlay;
+
+    // ── Wire season trigger ───────────────────────────────────────────────────
+    seasonTrig.setAttribute('tabindex', '0');
+    seasonTrig.setAttribute('role', 'button');
+
+    seasonTrig.addEventListener('click', (e) => {
+      // Only intercept in TV mode (puntero clicks still allowed)
+      e.stopPropagation();
+      const items = seasons.map(s => ({
+        label: `Temporada ${s.season_number}`,
+        value: s.season_number,
+        selected: s.season_number === currentSeason()
+      }));
+      getOverlay()._returnFocusEl = seasonTrig;
+      showTVOverlay('Selecciona Temporada', items, (val) => {
+        // Update hidden input + display
+        seasonInput.value = val;
+        seasonDisp.textContent = `Temporada ${val}`;
+        // Rebuild episode list for the new season
+        const sData = seasons.find(s => s.season_number === val);
+        const epCount = sData ? sData.episode_count : 24;
+        epInput.value = 1;
+        epDisp.textContent = 'Episodio 1';
+        // Reflect in the existing menu (for puntero mode)
+        const epMenu = document.getElementById('episode-menu');
+        if (epMenu) {
+          epMenu.innerHTML = Array.from({ length: epCount }, (_, i) => i + 1)
+            .map(ep => `<div class="cine-select-option${ep === 1 ? ' selected' : ''}" data-value="${ep}">Episodio ${ep}</div>`)
+            .join('');
+        }
+        const seasonMenu = document.getElementById('season-menu');
+        seasonMenu?.querySelectorAll('.cine-select-option').forEach(o => {
+          o.classList.toggle('selected', parseInt(o.dataset.value) === val);
+        });
+        showToast(`Temporada ${val} seleccionada — elige el episodio`, 'info');
+        // Mover foco al selector de episodio para agilizar en TV
+        requestAnimationFrame(() => epTrig.focus({ preventScroll: true }));
+      });
+    });
+
+    // ── Wire episode trigger ──────────────────────────────────────────────────
+    epTrig.setAttribute('tabindex', '0');
+    epTrig.setAttribute('role', 'button');
+
+    epTrig.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const sData = seasons.find(s => s.season_number === currentSeason());
+      const epCount = sData ? sData.episode_count : 24;
+      const curEp = currentEpisode();
+      const items = Array.from({ length: epCount }, (_, i) => ({
+        label: `Episodio ${i + 1}`,
+        value: i + 1,
+        selected: (i + 1) === curEp
+      }));
+      getOverlay()._returnFocusEl = epTrig;
+      showTVOverlay('Selecciona Episodio', items, (val) => {
+        selectAndPlay(currentSeason(), val);
+        showToast(`Cargando Temporada ${currentSeason()} · Episodio ${val}`, 'info');
+        requestAnimationFrame(() => epTrig.focus({ preventScroll: true }));
+      });
+    });
+
+    // ── Episode Picker Modal (Explorar Capítulos) — TV D-Pad ─────────────────
+    if (!modal) return;
+
+    const makeModalNavigable = () => {
+      const pills = Array.from(modal.querySelectorAll('.ep-season-pill'));
+      const cards = Array.from(modal.querySelectorAll('.ep-card'));
+      const cols  = Math.max(Math.round((modal.querySelector('#ep-modal-grid')?.offsetWidth || 600) / 130), 2);
+
+      pills.forEach(p => { if (!p.hasAttribute('tabindex')) p.setAttribute('tabindex', '0'); });
+      cards.forEach(c => { if (!c.hasAttribute('tabindex')) c.setAttribute('tabindex', '0'); });
+
+      // Keydown on pills (tv.js handles OK→click, we only handle arrows + down)
+      pills.forEach((pill, i) => {
+        if (pill._tvModal) return;
+        pill._tvModal = true;
+        pill.addEventListener('keydown', (e) => {
+          if (e.keyCode === 22 || e.key === 'ArrowRight') { e.preventDefault(); pills[i+1]?.focus(); }
+          else if (e.keyCode === 21 || e.key === 'ArrowLeft') { e.preventDefault(); pills[i-1]?.focus(); }
+          else if (e.keyCode === 20 || e.key === 'ArrowDown') { e.preventDefault(); cards[0]?.focus(); }
+        });
+        pill.addEventListener('click', () => {
+          setTimeout(() => { makeModalNavigable(); cards[0]?.focus(); }, 120);
+        });
+      });
+
+      // Keydown on ep-cards
+      cards.forEach((card, i) => {
+        if (card._tvModal) return;
+        card._tvModal = true;
+        card.addEventListener('keydown', (e) => {
+          if (e.keyCode === 22 || e.key === 'ArrowRight')     { e.preventDefault(); cards[i+1]?.focus(); }
+          else if (e.keyCode === 21 || e.key === 'ArrowLeft') { e.preventDefault(); cards[i-1]?.focus(); }
+          else if (e.keyCode === 20 || e.key === 'ArrowDown') { e.preventDefault(); cards[i+cols]?.focus(); }
+          else if (e.keyCode === 19 || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (i < cols) pills[0]?.focus();
+            else cards[i-cols]?.focus();
+          } else if (e.keyCode === 4 || e.key === 'Escape') {
+            e.preventDefault();
+            modal.classList.remove('open');
+            modal.setAttribute('aria-hidden', 'true');
+            document.getElementById('open-ep-drawer-btn')?.focus();
+          }
+        });
+      });
+    };
+
+    const openBtn = document.getElementById('open-ep-drawer-btn');
+    openBtn?.addEventListener('click', () => {
+      setTimeout(() => {
+        makeModalNavigable();
+        (modal.querySelector('.ep-season-pill.active') || modal.querySelector('.ep-season-pill'))?.focus();
+      }, 180);
+    });
+
+    if (modalTabs) {
+      modalTabs.addEventListener('click', () => {
+        setTimeout(() => { makeModalNavigable(); modal.querySelector('.ep-card')?.focus(); }, 120);
+      });
+    }
   }
 
   renderMeta() {

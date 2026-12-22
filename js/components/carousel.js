@@ -57,8 +57,11 @@ export class Carousel {
     const track = document.createElement('div');
     track.className = 'carousel-section__track';
 
+    const isTV = document.documentElement.classList.contains('tv-mode');
+    const itemsToRender = isTV ? this.items.slice(0, 8) : this.items;
+
     // Agregar tarjetas de forma diferida o directa
-    this.items.forEach(item => {
+    itemsToRender.forEach(item => {
       const card = createMovieCard(item, { size: 'md', showType: true, lazyLoad: true });
       const itemWrapper = document.createElement('div');
       itemWrapper.className = 'carousel-section__item';

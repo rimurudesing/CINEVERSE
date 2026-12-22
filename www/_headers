@@ -1,27 +1,14 @@
 /sw.js
   Content-Type: application/javascript; charset=utf-8
-  Cache-Control: no-cache, no-store, must-revalidate, max-age=0
-  Pragma: no-cache
-  Expires: 0
 
 /*.js
   Content-Type: application/javascript; charset=utf-8
-  Cache-Control: no-cache, no-store, must-revalidate
-  Pragma: no-cache
-  Expires: 0
 
 /*.css
   Content-Type: text/css; charset=utf-8
-  Cache-Control: no-cache, no-store, must-revalidate
-  Pragma: no-cache
-  Expires: 0
 
 /*.html
   Content-Type: text/html; charset=utf-8
-  Cache-Control: no-cache, no-store, must-revalidate
-  Surrogate-Control: no-store
-  Pragma: no-cache
-  Expires: 0
 
 /*
   Cache-Control: no-cache, no-store, must-revalidate

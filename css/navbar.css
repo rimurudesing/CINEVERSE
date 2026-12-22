@@ -465,3 +465,86 @@ body.menu-open {
   .navbar__container { padding: 0 1.25rem; }
   .navbar__search-results { width: 300px; }
 }
+
+/* ── Bottom Tab Bar Nativa (Celulares y Tablets) ── */
+.bottom-nav {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  body.has-bottom-nav:not(.tv-mode) {
+    padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 995;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    height: calc(62px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: rgba(10, 10, 14, 0.94);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.65);
+  }
+
+  .tv-mode .bottom-nav,
+  body.menu-open .bottom-nav {
+    display: none !important;
+  }
+
+  .bottom-nav__item {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 100%;
+    color: rgba(255, 255, 255, 0.56);
+    text-decoration: none;
+    font-family: var(--font-ui, sans-serif);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    transition: color 0.16s ease, transform 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .bottom-nav__item svg {
+    width: 20px;
+    height: 20px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.9;
+    transition: transform 0.16s ease;
+  }
+
+  .bottom-nav__item.active {
+    color: #ffffff;
+  }
+
+  .bottom-nav__item.active svg {
+    stroke: var(--accent-red, #e50914);
+    transform: translateY(-1px) scale(1.06);
+  }
+
+  .bottom-nav__item.active::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 28%;
+    right: 28%;
+    height: 2.5px;
+    border-radius: 0 0 4px 4px;
+    background: var(--accent-red, #e50914);
+    box-shadow: 0 0 10px rgba(229, 9, 20, 0.8);
+  }
+}

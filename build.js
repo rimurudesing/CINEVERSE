@@ -15,19 +15,13 @@ const excludeFiles = [
   '.gitignore', '.node-version', 'version.json'
 ];
 
-// Minificador nativo ultra rápido usando regex
+// Limpieza segura sin regexes destructivas que corrompen strings o selectores CSS
 function minifyJS(content) {
-  let cleaned = content.replace(/\/\*[\s\S]*?\*\/|([^\\:]|^)\/\/.*$/gm, '$1');
-  cleaned = cleaned.replace(/\s+/g, ' ');
-  cleaned = cleaned.replace(/\s*([{}()\[\],;=+\-*/|&<>?:!])\s*/g, '$1');
-  return cleaned.trim();
+  return content;
 }
 
 function minifyCSS(content) {
-  let cleaned = content.replace(/\/\*[\s\S]*?\*\//g, '');
-  cleaned = cleaned.replace(/\s+/g, ' ');
-  cleaned = cleaned.replace(/\s*([{}l,;:>+~])\s*/g, '$1');
-  return cleaned.trim();
+  return content;
 }
 
 // Analizador sintáctico nativo de Node.js (valida ESM, sintaxis y módulos reales)

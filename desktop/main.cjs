@@ -94,6 +94,33 @@ async function createWindow() {
   // Configurar cookies y cuota de storage
   ses.setStorageAccessSync && ses.setStorageAccessSync(true);
 
+  // Bloqueador de anuncios, popunders y trackers en iframes externos
+  const BLOCKED_AD_HOSTS = [
+    'doubleclick.net', 'googlesyndication.com', 'adservice.google.',
+    'google-analytics.com', 'googletagmanager.com', 'facebook.net',
+    'popads.net', 'popcash.net', 'propellerads.com', 'adsterra.com',
+    'effectivecpmnetwork.com', 'effectivegatecpm.com', 'highperformanceformat.com',
+    'profitableratecpm.com', 'topcreativeformat.com', 'acscdn.com',
+    'onclickads.net', 'onclickperformance.com', 'exoclick.com', 'juicyads.com',
+    'histats.com', 'mc.yandex.ru', 'clarity.ms', 'hotjar.com',
+    'taboola.com', 'outbrain.com', 'mgid.com', 'adskeeper.com',
+    'trafficjunky.net', 'adnium.com', 'admaven.com', 'monetag.com',
+    'tsyndicate.com', 'realsrv.com', 'wpadmngr.com', 'magsrv.com',
+    'a-ads.com', 'adsco.re', 'alwingulla.com', 'pushame.com', 'dolohen.com'
+  ];
+
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    const u = (details.url || '').toLowerCase();
+    if (!u.startsWith('http://127.0.0.1') && !u.startsWith('http://localhost')) {
+      for (const host of BLOCKED_AD_HOSTS) {
+        if (u.includes(host)) {
+          return callback({ cancel: true });
+        }
+      }
+    }
+    callback({ cancel: false });
+  });
+
   // Inyectar Referer y Origin para VidLink y Vimeus para que nunca rechacen el embed
   ses.webRequest.onBeforeSendHeaders((details, callback) => {
     const url = details.url || '';
